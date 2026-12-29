@@ -383,9 +383,10 @@
         base = getDetectedLiveUrl();
       }
       if (!base) return '';
-      base = base.split('#')[0].split('?')[0];
-      // Gunakan query parameter ?cbt= agar semua scanner HP (termasuk MIUI/Android) langsung mengenali sebagai tautan Web aktif
-      return `${base}?cbt=${encodeURIComponent(quizId)}`;
+      base = base.split('#')[0].split('?')[0].replace(/\/+$/, '');
+      // Pastikan format URL bersih (tanpa garis miring ganda) dengan parameter ?cbt=
+      const sep = /\.[a-z0-9]+$/i.test(base.split('/').pop()) && base.split('/').length > 3 ? '' : '/';
+      return `${base}${sep}?cbt=${encodeURIComponent(quizId)}`;
     }
 
     // Copy student link + turn button green ("Tautan berhasil disalin") for 1 minute (60,000 ms)
@@ -463,65 +464,172 @@
       });
     }
 
+    // Normalisasi URL input agar otomatis rapi (tambah https:// jika pengguna lupa menulisnya)
+    function normalizePublicUrl(raw) {
+      let val = (raw || '').trim();
+      if (!val) return '';
+      if (!/^https?:\/\//i.test(val) && /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(val)) {
+        val = `https://${val}`;
+      }
+      return val;
+    }
+
+    // Berpindah tab panduan hosting gratis permanen di dalam modal Atur Link QR
+    function switchHostGuideTab(host) {
+      ['cf', 'gh', 'neo'].forEach(h => {
+        const panel = document.getElementById(`host-panel-${h}`);
+        const btn = document.getElementById(`host-tab-${h}`);
+        if (!panel || !btn) return;
+        const active = h === host;
+        panel.classList.toggle('hidden', !active);
+        btn.className = active
+          ? 'flex-1 py-2 px-2.5 rounded-lg bg-navy-900 text-white font-bold text-[11px] transition shadow-sm'
+          : 'flex-1 py-2 px-2.5 rounded-lg text-slate-600 hover:bg-white font-semibold text-[11px] transition';
+      });
+    }
+
     function openBaseUrlSettingModal() {
       const modal = document.getElementById('cbt-modal');
       modal.classList.remove('hidden');
-      document.getElementById('cbt-title').textContent = 'Aktivasi QR Code CBT Online (Gratis 30 Detik)';
-      document.getElementById('cbt-subtitle').textContent = 'Agar QR Code langsung membuka soal CBT saat dipindai HP siswa';
+      document.getElementById('cbt-title').textContent = 'Aktivasi QR Code CBT Online — 100% Gratis Permanen';
+      document.getElementById('cbt-subtitle').textContent = 'Pilih Cloudflare Pages, GitHub Pages, atau Neocities (tanpa kartu kredit & tanpa layar password)';
       document.getElementById('cbt-timer-badge').classList.add('hidden');
 
-      const currentVal = (APP_STATE.customBaseUrl || getDetectedLiveUrl() || '').replace(/"/g, '&quot;');
+      const currentRaw = (APP_STATE.customBaseUrl || getDetectedLiveUrl() || '').trim();
+      const currentVal = currentRaw.replace(/"/g, '&quot;');
+      const isOldPaidOrLocked = /(netlify\.app|tiiny\.site)/i.test(currentRaw);
+
       document.getElementById('cbt-body').innerHTML = `
         <div class="max-w-xl mx-auto bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4 my-2">
-          <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-950 leading-relaxed space-y-1">
-            <div class="font-bold text-rose-800"><i class="fa-solid fa-circle-info mr-1"></i>Mengapa file HTML yang baru di-download tidak bisa langsung di-scan HP?</div>
-            <p>File HTML yang disimpan di komputer/laptop bersifat <strong>lokal (offline)</strong> sehingga HP siswa tidak bisa mengakses hard disk komputer Anda. Agar QR Code bisa dipindai dari HP mana saja tanpa error <em>"Site not found"</em>, file ini cukup diunggah gratis sekali saja.</p>
+          ${isOldPaidOrLocked ? `
+            <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2">
+              <i class="fa-solid fa-triangle-exclamation text-rose-600 mt-0.5"></i>
+              <span>Tautan sebelumnya masih mengarah ke <strong>Netlify / Tiiny.host</strong>. Silakan ganti dengan alamat hosting gratis permanen (<code>.pages.dev</code>, <code>.github.io</code>, atau <code>.neocities.org</code>) lalu klik Simpan.</span>
+            </div>
+          ` : ''}
+
+          <!-- Tab Switcher 3 Opsi Hosting Gratis Permanen -->
+          <div class="flex gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <button type="button" id="host-tab-cf" onclick="switchHostGuideTab('cf')" class="flex-1 py-2 px-2.5 rounded-lg bg-navy-900 text-white font-bold text-[11px] transition shadow-sm">
+              1. Cloudflare Pages
+            </button>
+            <button type="button" id="host-tab-gh" onclick="switchHostGuideTab('gh')" class="flex-1 py-2 px-2.5 rounded-lg text-slate-600 hover:bg-white font-semibold text-[11px] transition">
+              2. GitHub Pages
+            </button>
+            <button type="button" id="host-tab-neo" onclick="switchHostGuideTab('neo')" class="flex-1 py-2 px-2.5 rounded-lg text-slate-600 hover:bg-white font-semibold text-[11px] transition">
+              3. Neocities
+            </button>
           </div>
 
-          <div class="p-4 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 space-y-2">
-            <div class="font-bold text-sky-900"><i class="fa-solid fa-rocket mr-1 text-sky-600"></i>Cara Mengaktifkan QR Online Gratis (30 Detik):</div>
-            <ol class="list-decimal pl-5 space-y-1.5 leading-relaxed">
-              <li>Ubah nama file modul HTML yang sudah di-download menjadi <strong><code>index.html</code></strong>, lalu masukkan ke dalam 1 folder baru (misal folder <code>tka-lentera</code>).</li>
-              <li>Buka layanan hosting gratis:
-                <a href="https://app.netlify.com/drop" target="_blank" rel="noopener" class="underline font-bold text-blue-700 hover:text-blue-900">Netlify Drop (app.netlify.com/drop)</a> atau
-                <a href="https://tiiny.host" target="_blank" rel="noopener" class="underline font-bold text-blue-700 hover:text-blue-900">Tiiny.host</a>.
-              </li>
-              <li>Tarik (<em>drag &amp; drop</em>) folder tersebut ke halaman web. Anda langsung mendapat link online asli (contoh: <code>https://tka-lentera.netlify.app</code>).</li>
-              <li><strong>Selesai!</strong> Jika Anda membuka modul langsung dari link online tersebut, seluruh 11 QR Code <strong>otomatis aktif</strong>. Atau tempel link online tersebut di kotak bawah ini sebelum mencetak modul PDF.</li>
+          <!-- Panel 1: Cloudflare Pages -->
+          <div id="host-panel-cf" class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 leading-relaxed space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-emerald-900"><i class="fa-solid fa-cloud-arrow-up mr-1"></i>Cloudflare Pages — Gratis, Unlimited Bandwidth &amp; Privat</div>
+              <a href="https://dash.cloudflare.com" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition inline-flex items-center gap-1">
+                Buka Cloudflare <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+              </a>
+            </div>
+            <ol class="list-decimal pl-5 space-y-1">
+              <li>Ubah nama file HTML modul menjadi <code>index.html</code> dan taruh sendirian di dalam 1 folder baru.</li>
+              <li>Login/daftar akun gratis di <strong>dash.cloudflare.com</strong> (tanpa kartu kredit).</li>
+              <li>Pilih menu <strong>Workers &amp; Pages &rarr; Create &rarr; Drag and drop your files</strong>.</li>
+              <li>Isi nama proyek (misal <code>lentera-ilmu-tka</code>), <em>drag &amp; drop</em> folder tersebut, lalu klik <strong>Deploy site</strong>.</li>
+              <li>Anda langsung dapat link publik permanen: <code>https://lentera-ilmu-tka.pages.dev</code>.</li>
             </ol>
+            <p class="text-[11px] text-emerald-800 pt-0.5">
+              <i class="fa-solid fa-rotate mr-1"></i><strong>Revisi modul:</strong> Buka proyek &rarr; <em>Create new deployment</em> &rarr; unggah folder baru. URL &amp; QR Code cetak tetap sama!
+            </p>
+          </div>
+
+          <!-- Panel 2: GitHub Pages -->
+          <div id="host-panel-gh" class="hidden p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 leading-relaxed space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-indigo-900"><i class="fa-brands fa-github mr-1"></i>GitHub Pages — Gratis Permanen (.github.io)</div>
+              <a href="https://github.com/new" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition inline-flex items-center gap-1">
+                Buat Repo GitHub <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+              </a>
+            </div>
+            <ol class="list-decimal pl-5 space-y-1">
+              <li>Login/daftar gratis di <strong>github.com</strong>, lalu buat <strong>New repository</strong> (pilih <strong>Public</strong>, misal nama <code>tka2027</code>).</li>
+              <li>Klik <strong>Add file &rarr; Upload files</strong>, masukkan file <code>index.html</code> (huruf kecil semua), lalu klik <strong>Commit changes</strong>.</li>
+              <li>Masuk ke <strong>Settings &rarr; Pages</strong>, pada <em>Source</em> pilih <strong>Deploy from a branch</strong> &rarr; <code>main</code> &amp; <code>/ (root)</code> &rarr; <strong>Save</strong>.</li>
+              <li>Tunggu 1–2 menit lalu refresh halaman Settings &rarr; Pages. Link aktif muncul: <code>https://username.github.io/tka2027/</code>.</li>
+            </ol>
+            <p class="text-[11px] text-indigo-800 pt-0.5">
+              <i class="fa-solid fa-circle-info mr-1"></i><strong>Catatan:</strong> Tanpa install Git. Cukup upload ulang <code>index.html</code> untuk memperbarui modul tanpa mengganti QR Code.
+            </p>
+          </div>
+
+          <!-- Panel 3: Neocities -->
+          <div id="host-panel-neo" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 leading-relaxed space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-amber-900"><i class="fa-solid fa-globe mr-1"></i>Neocities — Paling Simpel, 1 File Langsung (.neocities.org)</div>
+              <a href="https://neocities.org" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] transition inline-flex items-center gap-1">
+                Buka Neocities <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+              </a>
+            </div>
+            <ol class="list-decimal pl-5 space-y-1">
+              <li>Daftar akun gratis di <strong>neocities.org</strong> dan pilih username (misal <code>lenterailmutka</code>).</li>
+              <li>Verifikasi email, lalu buka menu <strong>Edit Site</strong> di Dashboard.</li>
+              <li><em>Drag &amp; drop</em> file <code>index.html</code> modul Anda untuk menimpa <code>index.html</code> bawaan (tidak perlu ZIP).</li>
+              <li>Selesai! Situs langsung online gratis selamanya tanpa iklan di <code>https://lenterailmutka.neocities.org</code>.</li>
+            </ol>
+            <p class="text-[11px] text-amber-800 pt-0.5">
+              <i class="fa-solid fa-shield-halved mr-1"></i><strong>Catatan:</strong> Mendukung 1 GB penyimpanan gratis &amp; bebas ditimpa kapan saja agar QR Code tetap sama.
+            </p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 leading-relaxed">
+            <strong><i class="fa-solid fa-mobile-screen-button mr-1 text-sky-600"></i>Aman di Semua Scanner HP:</strong> Domain <code>.pages.dev</code>, <code>.github.io</code>, dan <code>.neocities.org</code> langsung terbaca sebagai tautan web aktif oleh kamera bawaan Xiaomi/Redmi/POCO, Samsung, iPhone, maupun Google Lens.
           </div>
 
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1.5">Tempel Alamat URL Publik Modul Anda (diawali https://)</label>
-            <input id="input-custom-base-url" type="url" value="${currentVal}" placeholder="Contoh: https://tka-lentera-ilmu.netlify.app" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-lentera-500 focus:outline-none text-sm" />
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Tempel Alamat Link Publik Modul Anda</label>
+            <input id="input-custom-base-url" type="url" value="${currentVal}" placeholder="Contoh: https://lentera-ilmu-tka.pages.dev" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-lentera-500 focus:outline-none text-sm" />
+            <p class="text-[11px] text-slate-500 mt-1">Bisa diisi alamat <code>.pages.dev</code>, <code>.github.io/...</code>, atau <code>.neocities.org</code>.</p>
           </div>
           <div class="flex flex-wrap gap-2 pt-1">
             <button onclick="saveCustomBaseUrl()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">
               <i class="fa-solid fa-qrcode mr-1.5"></i>Simpan &amp; Aktifkan Semua QR Code
             </button>
-            <button onclick="resetCustomBaseUrl()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition">
-              Reset
+            <button onclick="testCustomBaseUrl()" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow transition">
+              <i class="fa-solid fa-arrow-up-right-from-square mr-1.5"></i>Uji Buka Link
+            </button>
+            <button onclick="resetCustomBaseUrl()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition" title="Hapus link kustom dan kembali deteksi otomatis">
+              Reset (Deteksi Otomatis)
             </button>
           </div>
         </div>
       `;
       document.getElementById('cbt-footer').innerHTML = `
-        <span class="text-xs text-slate-500">Tip: Tombol "Kerjakan CBT Sekarang" tetap bisa digunakan langsung secara offline tanpa internet.</span>
+        <span class="text-xs text-slate-500">Tip: Klik "Uji Buka Link" setelah deploy untuk memastikan CBT langsung terbuka tanpa password.</span>
         <button onclick="closeCbtModal()" class="px-4 py-2 rounded-xl bg-navy-900 text-white text-xs font-bold">Tutup</button>
       `;
     }
 
+    function testCustomBaseUrl() {
+      const val = normalizePublicUrl(document.getElementById('input-custom-base-url')?.value);
+      if (!val || !/^https?:\/\//i.test(val)) {
+        showToast('Masukkan alamat URL hosting yang valid (contoh: https://namaproyek.pages.dev).', 'warning');
+        return;
+      }
+      const clean = val.split('#')[0].split('?')[0].replace(/\/+$/, '');
+      const sep = /\.[a-z0-9]+$/i.test(clean.split('/').pop()) && clean.split('/').length > 3 ? '' : '/';
+      window.open(`${clean}${sep}?cbt=lat-bab-1`, '_blank', 'noopener');
+    }
+
     function saveCustomBaseUrl() {
-      const val = (document.getElementById('input-custom-base-url')?.value || '').trim();
+      const raw = (document.getElementById('input-custom-base-url')?.value || '').trim();
+      const val = normalizePublicUrl(raw);
       if (val && !/^https?:\/\//i.test(val)) {
-        showToast('Alamat URL harus diawali dengan https:// atau http://', 'warning');
+        showToast('Alamat URL harus valid (contoh: https://namaproyek.pages.dev).', 'warning');
         return;
       }
       APP_STATE.customBaseUrl = val;
       try { localStorage.setItem('lentera_cbt_base_url', val); } catch (e) {}
       regenerateAllQrCodes();
       closeCbtModal();
-      showToast('Semua QR Code & Tautan CBT berhasil diaktifkan!', 'success');
+      showToast('Semua QR Code & Tautan CBT online berhasil diaktifkan!', 'success');
     }
 
     function resetCustomBaseUrl() {
@@ -2153,8 +2261,9 @@
     function renderQrBox(quizId, labelTitle) {
       return `
         <div class="avoid-break mt-6 p-5 rounded-2xl bg-gradient-to-br from-navy-900 to-navy-800 text-white shadow-lg flex flex-col sm:flex-row items-center gap-5">
-          <div class="bg-white p-2.5 rounded-xl shadow-inner flex-shrink-0">
+          <div class="bg-white p-2.5 rounded-xl shadow-inner flex-shrink-0 text-center">
             <div id="qr-${quizId}" class="w-28 h-28 flex items-center justify-center"></div>
+            <div class="text-[9px] font-bold text-navy-900 mt-1.5 tracking-tight">Scan pakai Kamera / Google Lens</div>
           </div>
           <div class="flex-1 text-center sm:text-left space-y-2">
             <div id="qr-status-${quizId}" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-lentera-500/20 text-lentera-400 text-[11px] font-bold uppercase tracking-wider">
@@ -2171,7 +2280,7 @@
               <button onclick="copyStudentLink('${quizId}', this)" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/20 transition flex items-center gap-1.5">
                 <i class="fa-solid fa-link"></i> Salin Tautan Siswa
               </button>
-              <button onclick="openBaseUrlSettingModal()" class="px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-medium text-xs border border-slate-600/60 transition flex items-center gap-1.5" title="Atur domain hosting publik agar QR Code bisa dibuka dari HP siswa">
+              <button onclick="openBaseUrlSettingModal()" class="px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-medium text-xs border border-slate-600/60 transition flex items-center gap-1.5" title="Atur link hosting gratis (Cloudflare Pages / GitHub Pages / Neocities) agar QR Code bisa dibuka dari HP siswa">
                 <i class="fa-solid fa-globe"></i> Atur Link QR
               </button>
             </div>
